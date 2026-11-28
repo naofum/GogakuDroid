@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.webkit.MimeTypeMap;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -27,6 +28,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -58,7 +60,10 @@ public class MediaRepository {
             contentValues.put(MediaStore.Downloads.RELATIVE_PATH, downloadPath + "/" + outputPath);
         }
         contentValues.put(MediaStore.Downloads.DISPLAY_NAME, inputFile);
-        contentValues.put(MediaStore.Downloads.MIME_TYPE, getMimeType(inputFile));
+        String mimeType = getMimeType(inputFile);
+        if (mimeType != null) {
+            contentValues.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             contentValues.put(MediaStore.Downloads.IS_PENDING, 1);
@@ -267,11 +272,11 @@ public class MediaRepository {
     }
 
     private String getMimeType(String filename) {
-        if (filename.endsWith("mp3")) return "audio/mpeg";
-        if (filename.endsWith("ogg")) return "audio/ogg";
-        if (filename.endsWith("3gp")) return "audio/3gpp";
-        if (filename.endsWith("3g2")) return "audio/3gpp2";
-        if (filename.endsWith("m4a")) return "audio/x-m4a";
-        return "audio/aac";
+        int dot = filename.lastIndexOf('.');
+        if (dot < 0 || dot == filename.length() - 1) {
+            return null;
+        }
+        String extension = filename.substring(dot + 1).toLowerCase(Locale.US);
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
     }
 }
