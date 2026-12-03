@@ -201,29 +201,41 @@ public class MediaRepository {
 
         // Verify the file still exists
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Search by TITLE (filename without extension)
-            String title = inputFile.contains(".")
-                    ? inputFile.substring(0, inputFile.lastIndexOf("."))
-                    : inputFile;
-            Uri audioUri = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL);
-            try (android.database.Cursor cursor = context.getContentResolver().query(
-                    audioUri,
-                    new String[]{MediaStore.Audio.Media._ID},
-                    MediaStore.Audio.Media.TITLE + "=?",
-                    new String[]{title},
-                    null)) {
-                if (cursor != null && cursor.moveToFirst()) {
+            SharedPreferences uriPref =
+                    context.getSharedPreferences("downloaded_uris", Context.MODE_PRIVATE);
+
+            // Prefer the content URI saved at store time. It is independent of the
+            // MediaStore media type (audio/video) and of TITLE/extension rewrites.
+            Boolean exists = null;
+            String uriString = uriPref.getString(inputFile, null);
+            if (uriString != null) {
+                exists = contentUriExists(Uri.parse(uriString));
+                if (Boolean.TRUE.equals(exists)) {
                     return true;
                 }
-            } catch (Exception e) {
-                Log.e("GogakuDroid", "Failed to query audio by title: " + title, e);
             }
-        } else {
-            File file = new File(Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_DOWNLOADS).getAbsolutePath() + "/" + inputFile);
-            if (file.exists()) {
+
+            // Fall back to a DISPLAY_NAME lookup for records without a saved URI
+            // (older data) or when the content URI can no longer be read.
+            Boolean byName = mediaStoreFileExists(inputFile);
+            if (Boolean.TRUE.equals(byName)) {
                 return true;
             }
+
+            // Remove the stale record only when the fallback lookup definitively
+            // found no matching file. Transient failures keep the record so that
+            // skipping can recover on the next run.
+            if (Boolean.FALSE.equals(byName)) {
+                pref.edit().remove(inputFile).apply();
+                uriPref.edit().remove(inputFile).apply();
+            }
+            return false;
+        }
+
+        File file = new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS).getAbsolutePath() + "/" + inputFile);
+        if (file.exists()) {
+            return true;
         }
 
         // File no longer exists, remove stale record
@@ -231,6 +243,54 @@ public class MediaRepository {
         context.getSharedPreferences("downloaded_uris", Context.MODE_PRIVATE)
                 .edit().remove(inputFile).apply();
         return false;
+    }
+
+    /**
+     * Check whether a saved content URI still resolves to a MediaStore row.
+     *
+     * @return {@code true} if the row exists, {@code false} if it is gone, or
+     *         {@code null} if the check could not be performed.
+     */
+    private Boolean contentUriExists(Uri uri) {
+        try (android.database.Cursor cursor = context.getContentResolver().query(
+                uri,
+                new String[]{MediaStore.MediaColumns._ID},
+                null,
+                null,
+                null)) {
+            if (cursor == null) {
+                return null;
+            }
+            return cursor.moveToFirst();
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to verify content URI: " + uri, e);
+            return null;
+        }
+    }
+
+    /**
+     * Check whether a file with the given display name exists in the Downloads
+     * collection. Unlike the Audio collection, this covers both audio and video
+     * media types.
+     *
+     * @return {@code true} if found, {@code false} if not found, or {@code null}
+     *         if the query could not be performed.
+     */
+    private Boolean mediaStoreFileExists(String inputFile) {
+        try (android.database.Cursor cursor = context.getContentResolver().query(
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                new String[]{MediaStore.Downloads._ID},
+                MediaStore.Downloads.DISPLAY_NAME + "=?",
+                new String[]{inputFile},
+                null)) {
+            if (cursor == null) {
+                return null;
+            }
+            return cursor.moveToFirst();
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query downloads by display name: " + inputFile, e);
+            return null;
+        }
     }
 
     /**

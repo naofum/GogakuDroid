@@ -254,4 +254,40 @@ public class MediaRepositoryTest {
         Uri result = repository.storeMedia(tempDir.getPath() + "/", "test.mp3", "output");
         assertNotNull(result);
     }
+
+    @Test
+    public void isMediaExist_afterStoreMedia_returnsTrue() throws IOException {
+        File tempDir = new File(context.getCacheDir(), "exist_test");
+        tempDir.mkdirs();
+        File inputFile = new File(tempDir, "saved.m4a");
+        try (FileOutputStream fos = new FileOutputStream(inputFile)) {
+            fos.write("fake audio content".getBytes());
+        }
+
+        Uri stored = repository.storeMedia(tempDir.getPath() + "/", "saved.m4a", "course");
+        assertNotNull(stored);
+
+        // Existence is verified through the saved content URI, so it must not
+        // depend on the MediaStore Audio collection or on TITLE rewriting.
+        assertTrue(repository.isMediaExist("saved.m4a"));
+    }
+
+    @Test
+    public void isMediaExist_withoutSavedUri_fallsBackToDisplayName() throws IOException {
+        File tempDir = new File(context.getCacheDir(), "fallback_test");
+        tempDir.mkdirs();
+        File inputFile = new File(tempDir, "legacy.m4a");
+        try (FileOutputStream fos = new FileOutputStream(inputFile)) {
+            fos.write("fake audio content".getBytes());
+        }
+
+        Uri stored = repository.storeMedia(tempDir.getPath() + "/", "legacy.m4a", "course");
+        assertNotNull(stored);
+
+        // Simulate a record created by an older version without downloaded_uris.
+        context.getSharedPreferences("downloaded_uris", Context.MODE_PRIVATE)
+                .edit().clear().apply();
+
+        assertTrue(repository.isMediaExist("legacy.m4a"));
+    }
 }
